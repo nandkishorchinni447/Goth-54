@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Brain Reactor Ultra</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  :root {
+    --bg: #020617;
+    --card: rgba(30, 41, 59, 0.7);
+    --accent: #38bdf8;
+    --success: #22c55e;
+    --error: #f43f5e;
+  }
+
+  body { 
+    margin:0; font-family: 'Inter', system-ui, sans-serif; 
+    background: radial-gradient(circle at center, #0f172a 0%, #020617 100%);
+    color: white; display: flex; justify-content: center; align-items: center; 
+    min-height: 100vh; overflow: hidden;
+  }
+
+  /* --- BRANDING & LOGO --- */
+  .logo-box {
+    width: 80px; height: 80px; margin: 0 auto 20px;
+    background: var(--accent);
+    border-radius: 20% 50% 50% 20%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 40px; box-shadow: 0 0 30px rgba(56, 189, 248, 0.4);
+    animation: pulse 2s infinite ease-in-out;
+  }
+
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); filter: brightness(1); }
+    50% { transform: scale(1.05); filter: brightness(1.2); }
+  }
+
+  .container { 
+    width: 90%; max-width: 420px; text-align: center; 
+    background: var(--card); padding: 2.5rem 1.5rem; 
+    border-radius: 32px; backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.1);
+    z-index: 10; position: relative;
+  }
+
+  /* --- UI ELEMENTS --- */
+  h1 { font-size: 2.2rem; margin: 0; font-weight: 800; background: linear-gradient(to bottom, #fff, #94a3b8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  
+  .btn-group { display: flex; flex-direction: column; gap: 12px; margin-top: 30px; }
+  
+  button { 
+    padding: 16px; font-size: 16px; font-weight: 700; border: none; border-radius: 16px; 
+    cursor: pointer; transition: 0.2s; background: var(--accent); color: var(--bg);
+  }
+
+  button:hover { transform: scale(1.02); filter: contrast(1.1); }
+  
+  .option-btn { 
+    background: rgba(255,255,255,0.05); color: white; border: 1px solid rgba(255,255,255,0.1);
+    font-size: 20px; padding: 20px;
+  }
+
+  /* --- GAME MECHANICS --- */
+  .progress-bar { height: 6px; background: rgba(0,0,0,0.3); border-radius: 10px; margin: 20px 0; overflow: hidden; }
+  .fill { height: 100%; width: 100%; background: var(--accent); }
+  .task { font-size: 36px; font-weight: 800; min-height: 100px; display: flex; align-items: center; justify-content: center; }
+  
+  .shake { animation: shake 0.3s ease-in-out; }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-8px); }
+    75% { transform: translateX(8px); }
+  }
+
+  canvas { position: fixed; top: 0; left: 0; pointer-events: none; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div class="container" id="homeScreen">
+  <div class="logo-box">🧠</div>
+  <h1>BRAIN REACTOR</h1>
+  <p style="color: #94a3b8; font-size: 14px;">High-speed cognitive reflex test</p>
+  
+  <div class="btn-group">
+    <button onclick="startGame('solo')">START SOLO BLITZ</button>
+    <button onclick="startGame('friend')" style="background: transparent; color: var(--accent); border: 2px solid var(--accent);">FRIEND VS MODE</button>
+  </div>
+</div>
+
+<div class="container hidden" id="gameScreen">
+  <div style="display: flex; justify-content: space-between; font-size: 12px; opacity: 0.6; font-weight: 700;">
+    <span id="playerLabel">PLAYER 1</span>
+    <span id="scoreDisplay">SCORE: 0</span>
+  </div>
+  <div class="progress-bar"><div class="fill" id="timerBar"></div></div>
+  <div class="task" id="taskDisplay">---</div>
+  <div class="options" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;" id="optionsBox">
+    <button class="option-btn" id="opt0"></button>
+    <button class="option-btn" id="opt1"></button>
+    <button class="option-btn" id="opt2"></button>
+    <button class="option-btn" id="opt3"></button>
+  </div>
+</div>
+
+<div class="container hidden" id="resultScreen">
+  <h1 id="resTitle">FINISHED</h1>
+  <div id="resStats" style="margin: 20px 0; font-size: 18px; line-height: 1.6;"></div>
+  <button onclick="location.reload()" style="width: 100%;">PLAY AGAIN</button>
+</div>
+
+<script>
+// --- AUDIO SYSTEM (Synthesized) ---
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playSound(freq, type, duration) {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+  gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+
+const sfx = {
+  correct: () => playSound(880, 'sine', 0.1),
+  wrong: () => { playSound(110, 'triangle', 0.3); playSound(70, 'triangle', 0.3); },
+  win: () => { [440, 554, 659].forEach((f, i) => setTimeout(() => playSound(f, 'sine', 0.4), i * 100)); }
+};
+
+// --- GAME LOGIC ---
+let state = { mode: 'solo', score: 0, pIdx: 0, task: null, pScores: [0,0] };
+let timer, start;
+
+function startGame(m) {
+  state.mode = m;
+  audioCtx.resume(); // Unlock audio
+  document.getElementById('homeScreen').classList.add('hidden');
+  document.getElementById('gameScreen').classList.remove('hidden');
+  loadTask();
+}
+
+function loadTask() {
+  const types = ['math', 'stroop', 'arrows'];
+  const type = types[Math.floor(Math.random() * types.length)];
+  
+  if (type === 'math') {
+    const a = Math.floor(Math.random() * 10) + 2, b = Math.floor(Math.random() * 10) + 2;
+    state.task = { q: `${a} × ${b}`, a: a*b, opts: [a*b, a*b+2, a*b-4, a*b+10].sort(()=>Math.random()-.5) };
+  } else if (type === 'stroop') {
+    const colors = ['RED', 'BLUE', 'GREEN', 'YELLOW'];
+    const text = colors[Math.floor(Math.random()*4)], color = colors[Math.floor(Math.random()*4)];
+    state.task = { q: `<span style="color:${color.toLowerCase()}">${text}</span>`, a: text === color ? 'YES' : 'NO', opts: ['YES', 'NO'] };
+  } else {
+    const arrows = ['⬆️', '⬇️', '⬅️', '➡️'];
+    const target = arrows[Math.floor(Math.random()*4)];
+    state.task = { q: `TAP ${target}`, a: target, opts: arrows.sort(()=>Math.random()-.5) };
+  }
+
+  document.getElementById('taskDisplay').innerHTML = state.task.q;
+  const btns = document.querySelectorAll('.option-btn');
+  btns.forEach((btn, i) => {
+    const val = state.task.opts[i];
+    if (val !== undefined) {
+      btn.classList.remove('hidden');
+      btn.innerText = val;
+      btn.onclick = () => handleAnswer(val);
+    } else btn.classList.add('hidden');
+  });
+  
+  beginTimer();
+}
+
+function beginTimer() {
+  clearInterval(timer);
+  start = Date.now();
+  const limit = 2000;
+  timer = setInterval(() => {
+    const p = 1 - (Date.now() - start) / limit;
+    document.getElementById('timerBar').style.width = (p * 100) + '%';
+    if (p <= 0) handleAnswer(null);
+  }, 20);
+}
+
+function handleAnswer(val) {
+  clearInterval(timer);
+  if (val === state.task.a) {
+    sfx.correct();
+    state.score += 10;
+    document.getElementById('scoreDisplay').innerText = `SCORE: ${state.score}`;
+    loadTask();
+  } else {
+    sfx.wrong();
+    document.getElementById('gameScreen').classList.add('shake');
+    setTimeout(() => document.getElementById('gameScreen').classList.remove('shake'), 300);
+    if (state.mode === 'solo') endSolo();
+    else nextRound();
+  }
+}
+
+function endSolo() {
+  document.getElementById('gameScreen').classList.add('hidden');
+  document.getElementById('resultScreen').classList.remove('hidden');
+  document.getElementById('resStats').innerHTML = `Score: ${state.score}<br>Brain Speed: ${Math.floor(state.score * 1.2)} mHz`;
+  sfx.win();
+}
+
+// --- CANVAS BACKGROUND ---
+const cvs = document.getElementById('canvas');
+const ctx = cvs.getContext('2d');
+let w, h;
+window.onresize = () => { w = cvs.width = window.innerWidth; h = cvs.height = window.innerHeight; };
+window.onresize();
+
+function animate() {
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.1)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.1)';
+  for(let i=0; i<3; i++) {
+    ctx.beginPath();
+    ctx.arc(Math.random()*w, Math.random()*h, Math.random()*2, 0, Math.PI*2);
+    ctx.fill();
+  }
+  requestAnimationFrame(animate);
+}
+animate();
+</script>
+</body>
+</html>
+
